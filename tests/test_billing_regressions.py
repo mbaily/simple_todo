@@ -429,7 +429,7 @@ def test_ordinary_refund_imports_require_dated_credit(account, case):
         adjustment(client, bill, 'refund', '20', date='2026-09-10')
         refund = next(a for a in bill.adjustments if a.kind == 'refund')
         row = dict(id=refund.id, amount_cents=15000)
-    rejected(account, {'bill_adjustments': [row]}, 'bill_adjustments.*(credit recorded|missing invoice issue dates)')
+    rejected(account, {'bill_adjustments': [row]}, 'bill_adjustments.*(credit recorded|missing bill issue dates)')
 
 
 def test_refund_import_uses_complete_upload_and_retains_unchanged_history(account):

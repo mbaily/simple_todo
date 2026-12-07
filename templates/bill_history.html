@@ -143,7 +143,7 @@
         {% if bill.next_due_date %}
             Next due: <strong>{{ bill.next_due_date_formatted }}</strong>
             {% if bill.is_due_date_confirmed %}
-                <span class="bill-confirmed-badge">Invoice confirmed</span>
+                <span class="bill-confirmed-badge">Bill confirmed</span>
             {% else %}
                 <span class="bill-est-badge">Est.</span>
             {% endif %}
@@ -229,7 +229,7 @@
                 <td>
                     <button type="button" onclick="toggleEditPaymentForm({{ p.id }})" style="font-size:0.75em;">Edit</button>
                     {% if loop.first and not bill.ledger_enabled %}
-                    <form method="post" action="{{ request.scope.root_path }}/bills/payments/{{ p.id }}/delete" style="display:inline;" onsubmit="return confirm('Delete this payment? Invoice balances and account credit will be recalculated.');">
+                    <form method="post" action="{{ request.scope.root_path }}/bills/payments/{{ p.id }}/delete" style="display:inline;" onsubmit="return confirm('Delete this payment? Bill balances and account credit will be recalculated.');">
                         <input type="hidden" name="restore_due_date" value="true">
                         <button type="submit" style="font-size:0.75em; color:#dc2626; cursor:pointer;">Delete</button>
                     </form>
@@ -242,7 +242,7 @@
                         <form method="post" action="{{ request.scope.root_path }}/bills/payments/{{ p.id }}/edit" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
                             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
                             {% if p.invoice %}
-                            <span>Invoice due date: {{ p.due_date_formatted or 'Unknown' }}. Update it using Edit invoice above.</span><br>
+                            <span>Bill due date: {{ p.due_date_formatted or 'Unknown' }}. Update it using Edit bill above.</span><br>
                             {% elif p.amount_cents is not none %}
                             <input type="hidden" name="due_date" value="">
                             {% else %}

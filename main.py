@@ -118,7 +118,7 @@ from helpers import (
     get_next_uncompleted_occurrence,
 )
 from smart_folder_service import SmartFolderService
-from billing_service import enable_ledger, money_cents, stored_amount, format_cents, bill_amount, estimate_amount, record_invoice, record_cash_payment, payment_submission, retain_payment_submission, reconcile_allocations, lock_account, sync_invoice_due_date, refresh_invoice_forecast, validate_invoice_account, validate_cash_date, validate_opening_balance, validate_recurrence_settings, DuplicateInvoiceError, advance_due_date as _advance_due_date
+from billing_service import enable_ledger, money_cents, stored_amount, format_cents, bill_amount, bill_cash_after_credit, estimate_amount, record_invoice, record_cash_payment, payment_submission, retain_payment_submission, reconcile_allocations, lock_account, sync_invoice_due_date, refresh_invoice_forecast, validate_invoice_account, validate_cash_date, validate_opening_balance, validate_recurrence_settings, DuplicateInvoiceError, advance_due_date as _advance_due_date
 from billing_accounts import record_adjustment, record_statement, statement_comparisons
 from expense_service import expense_amount, spending_summaries
 from billing_submissions import submission_recorded, mark_record_deleted, mark_bill_records_deleted, due_date_submission
@@ -504,6 +504,7 @@ templates.env.globals["basic_auth_enabled"] = _basic_auth_enabled()
 templates.env.globals["new_invoice_token"] = lambda: uuid4().hex
 templates.env.filters["cents"] = format_cents
 templates.env.filters["bill_amount"] = bill_amount
+templates.env.filters["bill_cash_after_credit"] = bill_cash_after_credit
 
 def concat(a, b):
     return (a or []) + (b or [])
@@ -3108,7 +3109,7 @@ def update_bill(
             enable_ledger(db, bill)
         elif ledger_enabled is False and bill.ledger_enabled:
             if bill.invoices or bill.payments or bill.adjustments or bill.statements:
-                raise ValueError('Invoice tracking stays enabled while account history exists.')
+                raise ValueError('Bill tracking stays enabled while account history exists.')
             bill.ledger_enabled = False
         open_invoice = bill.open_invoice
         if open_invoice:
@@ -3182,12 +3183,12 @@ def confirm_bill_invoice(
             existing = None
             if invoice_target != 'new':
                 if not invoice_target.isdecimal():
-                    raise ValueError('Choose a new invoice or the invoice to correct.')
+                    raise ValueError('Choose a new bill or the bill to correct.')
                 existing = db.get(BillInvoice, int(invoice_target))
                 if not existing or existing.bill_id != bill.id:
-                    raise ValueError('The invoice to correct does not belong to this bill.')
+                    raise ValueError('The bill to correct does not belong to this account.')
                 if allow_duplicate:
-                    raise ValueError('Choose a new invoice to record a separate charge.')
+                    raise ValueError('Choose a new bill to record a separate charge.')
             number_metadata = {'invoice_number': invoice_number} if invoice_number is not None else {}
             if invoice_date is not None:
                 number_metadata['invoice_date'] = _parse_date_or_datetime(invoice_date.strip()) if invoice_date.strip() else None
@@ -3204,7 +3205,7 @@ def confirm_bill_invoice(
                 bill.anchor_day = due.day
         elif due:
             if invoice_target != 'new':
-                raise ValueError('Enter the invoice amount to record a new invoice or correct an existing invoice.')
+                raise ValueError('Enter the bill amount to record a new bill or correct an existing bill.')
             previous, fingerprint = due_date_submission(db, bill, request_token, due=due,
                 amount=actual_amount, amount_type=amount_type, invoice_number=invoice_number,
                 invoice_date=invoice_date, credit_applied=credit_applied)
@@ -3212,7 +3213,7 @@ def confirm_bill_invoice(
                 db.rollback()
                 return RedirectResponse(url='/classic/bills', status_code=303)
             if bill.open_invoice:
-                raise ValueError('Enter the invoice amount to record a new invoice or correct an existing invoice.')
+                raise ValueError('Enter the bill amount to record a new bill or correct an existing bill.')
             bill.next_due_date = due
             bill.is_due_date_confirmed = True
             if actual_amount is not None:
@@ -3406,9 +3407,19 @@ def extra_bill_payment(
 
 @app.post("/bills/{bill_id}/pay")
 def pay_bill(
-    bill_id: int, amount_paid: Optional[str] = Depends(form_text("amount_paid")), paid_date: str = Form(""),
-    actual_due_date: str = Form(""), note: str = Form(""), next_due_override: str = Form(""),
-    invoice_id: Optional[int] = Form(None), request_token: Optional[str] = Form(None), db: Session = Depends(get_db),
+    request: Request,
+    bill_id: int,
+    amount_paid: Optional[str] = Depends(form_text("amount_paid")),
+    paid_date: str = Form(""),
+    actual_due_date: str = Form(""),
+    note: str = Form(""),
+    next_due_override: str = Form(""),
+    invoice_id: Optional[int] = Form(None),
+    create_invoice: bool = Form(False),
+    bill_amount: Optional[str] = Depends(form_text("bill_amount")),
+    allow_duplicate: bool = Form(False),
+    request_token: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
 ):
     lock_account(db)
     bill = db.get(Bill, bill_id)
@@ -3416,14 +3427,22 @@ def pay_bill(
         return RedirectResponse(url="/classic/bills", status_code=303)
     try:
         requested_cents = money_cents(amount_paid) if amount_paid is not None else None
+        requested_bill_cents = money_cents(bill_amount) if bill_amount is not None and bill_amount.strip() else None
         requested_paid = _parse_date_or_datetime(paid_date.strip()) if paid_date.strip() else None
         due = _parse_date_or_datetime(actual_due_date.strip()) if actual_due_date.strip() else None
         override = _parse_date_or_datetime(next_due_override.strip()) if next_due_override.strip() else None
-        previous, fingerprint = payment_submission(db, bill, request_token, operation='invoice', amount=requested_cents,
-            paid=requested_paid, due=due, invoice=invoice_id, note=note.strip(), override=override)
+        submission_fields = dict(
+            operation='invoice', amount=requested_cents, paid=requested_paid,
+            due=due, invoice=invoice_id, note=note.strip(), override=override,
+        )
+        if create_invoice or requested_bill_cents is not None:
+            submission_fields.update(create_invoice=create_invoice, bill_amount=requested_bill_cents)
+        previous, fingerprint = payment_submission(db, bill, request_token, **submission_fields)
         if previous:
             db.rollback()
             return RedirectResponse(url='/classic/bills', status_code=303)
+        if create_invoice and invoice_id:
+            raise ValueError("Choose either an existing bill or a new bill to pay.")
         cents = requested_cents
         if cents is None:
             cents = (bill.outstanding_cents if bill.ledger_enabled and bill.outstanding_cents
@@ -3431,22 +3450,39 @@ def pay_bill(
         paid_amount = stored_amount(cents, 'Payment')
         paid = requested_paid or _midnight(datetime.now())
         was_enabled = bill.ledger_enabled
+        if create_invoice and bill.open_invoice is not None:
+            raise ValueError("An unpaid bill is already recorded. Reload the page to pay it.")
         enable_ledger(db, bill)
-        invoice = db.get(BillInvoice, invoice_id) if invoice_id else bill.open_invoice
+        invoice = db.get(BillInvoice, invoice_id) if invoice_id else (None if create_invoice else bill.open_invoice)
         if invoice_id and (not invoice or invoice.bill_id != bill.id):
-            raise ValueError("Invoice does not belong to this bill.")
+            raise ValueError("Bill does not belong to this account.")
+        record_zero_cash_by_credit = False
         if invoice is None:
-            if was_enabled:
-                raise ValueError("Record or confirm the invoice first. Use Record extra payment for an overpayment or duplicate.")
-            # Backwards compatibility for an account's first payment without an invoice.
-            invoice = record_invoice(db, bill, paid_amount, due or bill.next_due_date)
-            invoice.is_legacy = True
+            if create_invoice:
+                charge_cents = requested_bill_cents if requested_bill_cents is not None else cents
+                charge_amount = stored_amount(charge_cents, 'Bill amount')
+                record_zero_cash_by_credit = (cents == 0 and requested_bill_cents is not None and charge_cents > 0)
+                repeated = submission_recorded(db, 'invoice', request_token) if record_zero_cash_by_credit else False
+                invoice = record_invoice(
+                    db, bill, charge_amount, due or bill.next_due_date,
+                    request_token=request_token, allow_duplicate=allow_duplicate,
+                )
+                if repeated:
+                    db.rollback()
+                    return RedirectResponse(url='/classic/bills', status_code=303)
+            elif was_enabled:
+                raise ValueError("Record or confirm the bill first. Use Record extra payment for an overpayment or duplicate.")
+            else:
+                # Backwards compatibility for an account's first payment without a recorded bill.
+                invoice = record_invoice(db, bill, paid_amount, due or bill.next_due_date)
+                invoice.is_legacy = True
         elif due:
             previous_due = sync_invoice_due_date(bill, invoice, due)
             refresh_invoice_forecast(bill, invoice, previous_due)
         payment_note = json.dumps([{"text": note.strip(), "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")}]) if note.strip() else None
-        record_cash_payment(db, bill, cents, paid, invoice, payment_note,
-                            request_token=request_token, request_fingerprint=fingerprint)
+        if not record_zero_cash_by_credit:
+            record_cash_payment(db, bill, cents, paid, invoice, payment_note,
+                                request_token=request_token, request_fingerprint=fingerprint)
         if bill.expected_amount is None:
             bill.expected_amount = stored_amount(invoice.amount_cents, 'Recurring estimate')
         if invoice.due_date and not bill.anchor_day:
@@ -3454,10 +3490,20 @@ def pay_bill(
         if override and not bill.open_invoice:
             bill.next_due_date = override
             bill.is_due_date_confirmed = True
+    except DuplicateInvoiceError as error:
+        db.rollback()
+        return _duplicate_invoice_response(request, db, bill_id, error, f'/bills/{bill_id}/pay', {
+            'amount_paid': amount_paid, 'paid_date': paid_date, 'actual_due_date': actual_due_date,
+            'note': note, 'next_due_override': next_due_override, 'create_invoice': 'true',
+            'bill_amount': bill_amount, 'request_token': request_token,
+        })
     except (ValueError, TypeError) as error:
         db.rollback()
         raise HTTPException(400, str(error))
-    create_journal_entry(db, "Paid Bill", f"Paid bill '{bill.name}' — {bill.currency_symbol}{cents / 100:.2f}", "bill", bill.id)
+    if record_zero_cash_by_credit:
+        create_journal_entry(db, "Recorded Bill Invoice", f"Recorded bill for '{bill.name}'", "bill", bill.id)
+    else:
+        create_journal_entry(db, "Paid Bill", f"Paid bill '{bill.name}' — {bill.currency_symbol}{cents / 100:.2f}", "bill", bill.id)
     db.commit()
     return RedirectResponse(url="/classic/bills", status_code=303)
 

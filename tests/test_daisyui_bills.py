@@ -38,7 +38,7 @@ def test_dashboard_groups_match_original(prototype):
         assert [item.id for item in full.context[key]] == [item.id for item in original.context[key]]
     assert [b.name for b in full.context['overdue']] == ['Water'] and [b.name for b in full.context['unscheduled']] == ['Mystery']
     assert '3 days overdue' in full.text and 'Show inactive (1)' in full.text and 'Old gym' not in full.text
-    assert 'Telco' in full.text and 'Auto-pay' in full.text and 'Invoice confirmed' in full.text
+    assert 'Telco' in full.text and 'Auto-pay' in full.text and 'Bill confirmed' in full.text
     shown = client.get('/app/bills?show_inactive=1')
     assert [b.name for b in shown.context['inactive_bills']] == ['Old gym'] and 'Reactivate' in shown.text
 
@@ -77,7 +77,7 @@ def test_confirm_invoice_validation_and_duplicate_warning(prototype):
     assert power.is_due_date_confirmed and power.next_due_date.date().isoformat() == due and power.open_invoice.amount_cents == 21040
     duplicate = client.post(f'/app/bills/{power.id}/confirm-invoice{Q}', headers=HX,
                             data={'actual_due_date': due, 'actual_amount': '210.40', 'request_token': 'c'})
-    assert duplicate.status_code == 409 and 'Record as a separate invoice' in duplicate.text
+    assert duplicate.status_code == 409 and 'Record as a separate bill' in duplicate.text
     assert duplicate.headers['HX-Retarget'] == '#page-feedback'
     separate = client.post(f'/app/bills/{power.id}/confirm-invoice{Q}', headers=HX,
                            data={'actual_due_date': due, 'actual_amount': '210.40', 'request_token': 'd', 'allow_duplicate': 'true'})
@@ -118,3 +118,55 @@ def test_browser_bill_payment(prototype_server, page):
     expect(page.get_by_role('heading', name='Paid in the last 30 days 1')).to_be_visible()
     expect(page.locator('.bill-payment-row')).to_contain_text('$79.95')
     assert not errors
+
+
+def test_one_step_pay_on_tracked_overdue_bill_and_duplicate_protection(prototype):
+    db, client, ids = prototype
+    create(client, 'Electricity', -4, amount='150.00', ledger_enabled='true')
+    elec = bills(db)['Electricity']
+    due = elec.next_due_date.date().isoformat()
+    today = date.today().isoformat()
+
+    for url in ('/app/bills', '/classic/bills'):
+        page = client.get(url)
+        assert page.status_code == 200
+        assert 'Record payment' in page.text
+        assert 'name="create_invoice" value="true"' in page.text
+        assert 'Invoice or extra payment' not in page.text
+        assert 'Record invoice / extra payment' not in page.text
+
+    data = {
+        'amount_paid': '162.40', 'paid_date': today, 'actual_due_date': due,
+        'create_invoice': 'true', 'note': 'BPAY', 'request_token': 'one-step-1',
+    }
+    for _ in range(2):
+        response = client.post(f'/app/bills/{elec.id}/pay{Q}', headers=HX, data=data)
+        assert response.status_code == 200 and 'Payment recorded for Electricity.' in response.text
+
+    elec = bills(db)['Electricity']
+    assert len(elec.invoices) == 1 and len(elec.payments) == 1
+    assert elec.invoices[0].amount_cents == 16240 and not elec.invoices[0].is_legacy
+    assert elec.payments[0].amount_cents == 16240 and elec.payments[0].invoice_id == elec.invoices[0].id
+    assert elec.outstanding_cents == 0 and elec.credit_cents == 0
+    assert elec.open_invoice is None
+    assert elec.next_due_date.date() > date.fromisoformat(due)
+
+    # A second fresh 1-step submission for the exact same due date warns about a duplicate.
+    dup = client.post(f'/app/bills/{elec.id}/pay{Q}', headers=HX, data={**data, 'request_token': 'one-step-dup'})
+    assert dup.status_code == 409 and 'Record as a separate bill' in dup.text
+    assert len(bills(db)['Electricity'].invoices) == 1
+
+    # Explicitly allowing a separate bill records both bill and payment.
+    separate = client.post(f'/app/bills/{elec.id}/pay{Q}', headers=HX,
+                           data={**data, 'request_token': 'one-step-dup', 'allow_duplicate': 'true'})
+    assert separate.status_code == 200
+    assert len(bills(db)['Electricity'].invoices) == 2 and len(bills(db)['Electricity'].payments) == 2
+
+    # If an unpaid bill already exists, a stale 1-step create_invoice submission is rejected.
+    next_due = (date.today() + timedelta(days=25)).isoformat()
+    client.post(f'/app/bills/{elec.id}/confirm-invoice{Q}', headers=HX,
+                data={'actual_due_date': next_due, 'actual_amount': '140.00', 'request_token': 'conf-1'})
+    stale = client.post(f'/app/bills/{elec.id}/pay{Q}', headers=HX,
+                        data={'amount_paid': '140.00', 'paid_date': today, 'actual_due_date': next_due,
+                              'create_invoice': 'true', 'request_token': 'stale-1'})
+    assert stale.status_code == 400 and 'unpaid bill is already recorded' in stale.text

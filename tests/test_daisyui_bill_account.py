@@ -70,7 +70,7 @@ def test_history_matches_original_and_operations_round_trip(prototype):
     create(client, 'Power', 5, amount='200.00', ledger_enabled='true')
     power = bills(db)['Power']
     due = (date.today() + timedelta(days=5)).isoformat()
-    assert 'Invoice saved.' in op(client, power, 'invoice', amount='210.00', due_date=due, invoice_number='INV-1',
+    assert 'Bill saved.' in op(client, power, 'invoice', amount='210.00', due_date=due, invoice_number='INV-1',
                                   request_token='t1').text
     invoice = db.query(BillInvoice).filter_by(bill_id=power.id).one()
     assert invoice.amount_cents == 21000 and invoice.invoice_number == 'INV-1'
@@ -143,13 +143,13 @@ def test_browser_bill_account(prototype_server, page):
     page.goto(origin + '/app/bills')
     page.get_by_role('link', name='Power').click()
     expect(page.get_by_role('heading', name='Power', exact=True)).to_be_visible()
-    page.get_by_role('button', name='Record invoice').click()
-    page.get_by_role('textbox', name='New invoice amount').fill('205.00')
+    page.get_by_role('button', name='Record bill').click()
+    page.get_by_role('textbox', name='New bill amount').fill('205.00')
     page.get_by_role('combobox', name='Amount shown is').first.select_option('net')
     expect(page.locator('#new-invoice .invoice-credit')).to_be_visible()
     page.get_by_role('combobox', name='Amount shown is').first.select_option('gross')
-    page.get_by_role('button', name='Record invoice and apply credit').click()
-    expect(page.locator('#page-feedback')).to_contain_text('Invoice saved.')
+    page.get_by_role('button', name='Record bill and apply credit').click()
+    expect(page.locator('#page-feedback')).to_contain_text('Bill saved.')
     expect(page.locator('#billing')).to_contain_text('$205.00')
     page.get_by_role('link', name='Edit bill').click()
     page.get_by_role('textbox', name='Name').fill('Electricity')

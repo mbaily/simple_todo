@@ -286,8 +286,8 @@ def test_possible_duplicate_warns_and_explicit_separate_invoice_saves_once(accou
     post(client, f'/bills/{bill.id}/invoices', fields)
     fields['request_token'] = 'separate-invoice'
     response = client.post(f'/bills/{bill.id}/invoices', data=fields, follow_redirects=False)
-    assert response.status_code == 409 and 'Possible duplicate invoice' in response.text
-    assert 'Record as a separate invoice' in response.text
+    assert response.status_code == 409 and 'Possible duplicate bill' in response.text
+    assert 'Record as a separate bill' in response.text
     assert len(bill.invoices) == 1 and bill.outstanding_cents == 10000
     fields['allow_duplicate'] = 'true'
     for _ in range(2):
@@ -390,3 +390,42 @@ def test_concurrent_invoice_submissions_save_once(monkeypatch, tmp_path):
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def test_one_step_pay_applies_existing_credit_and_handles_full_credit_coverage(account):
+    db, bill, client = account
+    bill.expected_amount = 120.0
+    bill.next_due_date = datetime(2018, 6, 29)
+    db.commit()
+    post(client, f'/bills/{bill.id}/extra-payment', {'amount_paid': '30.00', 'paid_date': '2018-06-01'})
+    assert bill.credit_cents == 3000 and bill.open_invoice is None
+
+    # Dashboard prefills full bill charge and remaining cash after credit.
+    for url in ('/classic/bills', '/app/bills'):
+        page = client.get(url)
+        assert 'name="bill_amount"' in page.text and 'value="120.00"' in page.text
+        assert 'value="90.00"' in page.text
+
+    # 1-step pay with partial credit coverage.
+    post(client, f'/bills/{bill.id}/pay', {
+        'create_invoice': 'true', 'bill_amount': '120.00', 'amount_paid': '90.00',
+        'actual_due_date': '2018-06-29', 'paid_date': '2018-06-20', 'request_token': 'credit-one-step',
+    })
+    assert len(bill.invoices) == 1 and bill.invoices[0].amount_cents == 12000
+    assert bill.invoices[0].credit_applied_cents == 3000
+    assert bill.credit_cents == 0 and bill.outstanding_cents == 0
+    assert bill.next_due_date == datetime(2018, 9, 29)
+
+    # Full credit coverage: $150 credit covers $120 bill with $0 cash paid (no $0 payment row created).
+    post(client, f'/bills/{bill.id}/extra-payment', {'amount_paid': '150.00', 'paid_date': '2018-09-01'})
+    payments_before = len(bill.payments)
+    zero_cash = {
+        'create_invoice': 'true', 'bill_amount': '120.00', 'amount_paid': '0.00',
+        'actual_due_date': '2018-09-29', 'paid_date': '2018-09-20', 'request_token': 'full-credit-one-step',
+    }
+    for _ in range(2):
+        post(client, f'/bills/{bill.id}/pay', zero_cash)
+    assert len(bill.invoices) == 2 and bill.invoices[-1].amount_cents == 12000
+    assert len(bill.payments) == payments_before
+    assert bill.credit_cents == 3000 and bill.outstanding_cents == 0
+    assert bill.next_due_date == datetime(2018, 12, 29)

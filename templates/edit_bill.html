@@ -94,16 +94,16 @@
         </label>
         <input type="hidden" name="color" id="color-val-edit" value="{{ bill.color if has_color else '' }}"><br><br>
 
-        <p><label><input type="checkbox" name="ledger_enabled" value="true" {% if bill.ledger_enabled %}checked disabled{% endif %}> Track invoices, payments and account credit</label></p>
+        <p><label><input type="checkbox" name="ledger_enabled" value="true" {% if bill.ledger_enabled %}checked disabled{% endif %}> Track bills, payments and account credit</label></p>
         {% if bill.ledger_enabled %}
         <input type="hidden" name="ledger_enabled" value="true">
-        <p class="dates">Invoice tracking is enabled. Account history is retained when you edit this bill.</p>
+        <p class="dates">Bill tracking is enabled. Account history is retained when you edit this account.</p>
         {% else %}
-        <p class="dates">Enable to record invoices, partial payments, credits and refunds in History. Existing payments are retained.</p>
+        <p class="dates">Enable to record bills, partial payments, credits and refunds in History. Existing payments are retained.</p>
         {% endif %}
         <button type="submit">Save Changes</button>
     </form>
-    {% if bill.ledger_enabled %}<p class="dates">Invoice charges and credits are recorded in History. Next Due Date updates the earliest outstanding invoice.</p>{% endif %}
+    {% if bill.ledger_enabled %}<p class="dates">Bill charges and credits are recorded in History. Next Due Date updates the earliest outstanding bill.</p>{% endif %}
 
     <hr>
 

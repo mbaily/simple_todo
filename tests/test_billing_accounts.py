@@ -60,7 +60,7 @@ def invoice(client, bill, amount='60', date='2026-10-02', **extra):
 
 def test_create_and_edit_expose_tracking_without_inventing_invoice(account):
     db, bill, client = account
-    assert 'Track invoices, payments and account credit' in client.get('/classic/bills').text
+    assert 'Track bills, payments and account credit' in client.get('/classic/bills').text
     assert 'name="ledger_enabled"' in client.get(f'/bills/{bill.id}/edit').text
     post(client, '/bills/create', {'name': 'New account', 'ledger_enabled': 'true',
                                  'expected_amount': '100', 'next_due_date': '2026-10-26'})
@@ -228,7 +228,7 @@ def test_invoice_numbers_normalized_unique_per_account_and_hard_blocked(account)
     assert inv.invoice_number == 'Inv-123' and inv.invoice_number_key == 'inv-123'
     response = client.post(f'/bills/{bill.id}/invoices', data={'amount': '200', 'invoice_number': 'INV-123', 'allow_duplicate': 'true'})
     assert response.status_code == 409
-    assert 'Invoice number already recorded' in response.text and 'Record as a separate invoice' not in response.text
+    assert 'Bill number already recorded' in response.text and 'Record as a separate bill' not in response.text
     assert len(bill.invoices) == 1 and bill.outstanding_cents == 6000
     second = invoice(client, bill, invoice_number='Inv-124')
     assert len(bill.invoices) == 2
@@ -289,7 +289,7 @@ def test_unknown_issue_dates_make_comparison_provisional(account):
     post(client, f'/bills/{bill.id}/invoices', {'amount': '60', 'due_date': '2026-10-26', 'statement_balance': '60'})
     post(client, f'/bills/{bill.id}/statements', {'amount': '60', 'as_of_date': '2026-10-26'})
     rows = statement_comparisons(bill)
-    assert {row['status'] for row in rows} == {'Issue date unknown', 'Missing invoice issue dates'}
+    assert {row['status'] for row in rows} == {'Issue date unknown', 'Missing bill issue dates'}
     assert 'Provisional comparison' in client.get(f'/bills/{bill.id}/history').text
 
 

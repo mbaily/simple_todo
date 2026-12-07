@@ -1,6 +1,6 @@
 <section id="adjustments" style="margin-top:24px; max-width:1200px;">
     <h3>Opening balance, adjustments and refunds</h3>
-    <p class="dates">Opening balances cover history before your first recorded event. Supplier credits and debits change the account balance without changing cash spending. Record adjustments once they take effect, using today or an earlier date. Record a refund only when money is returned to you; it reduces net spending. Enter missing invoice issue dates before recording a refund so available credit can be checked.</p>
+    <p class="dates">Opening balances cover history before your first recorded event. Supplier credits and debits change the account balance without changing cash spending. Record adjustments once they take effect, using today or an earlier date. Record a refund only when money is returned to you; it reduces net spending. Enter missing bill issue dates before recording a refund so available credit can be checked.</p>
     <details style="margin:12px 0;"><summary>Record adjustment or refund</summary>
         <form action="{{ request.scope.root_path }}/bills/{{ bill.id }}/adjustments" method="post" style="margin-top:8px;" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">

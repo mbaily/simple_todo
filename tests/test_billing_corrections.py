@@ -61,7 +61,7 @@ def test_same_day_extra_cash_does_not_inflate_net_invoice_edit(account):
     cash = [(p.id, p.amount_cents, p.paid_date) for p in bill.payments]
     fields = {'invoice_id': inv.id, 'amount': '100', 'amount_type': 'net'}
     response = client.post(f'/bills/{bill.id}/invoices', data=fields)
-    assert response.status_code == 400 and 'share the invoice issue date' in response.text
+    assert response.status_code == 400 and 'share the bill issue date' in response.text
     assert inv.amount_cents == 15000 and bill.outstanding_cents == 0
     post(client, f'/bills/{bill.id}/invoices', {**fields, 'credit_applied': '50'})
     assert inv.amount_cents == 15000 and bill.outstanding_cents == bill.credit_cents == 0

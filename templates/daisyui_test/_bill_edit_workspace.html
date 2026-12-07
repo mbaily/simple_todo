@@ -8,7 +8,7 @@
             <span id="workspace-loading" class="loading loading-spinner loading-sm htmx-indicator" role="status" aria-label="Updating"></span>
             <button id="bill-save" type="submit" form="bill-form" class="btn btn-primary">{{ icon('check', 16) }} {{ 'Save changes' if bill else 'Create bill' }}</button>
             <a class="btn" href="{{ prototype_url }}/bills{{ '/' ~ bill.id if bill else '' }}">Cancel</a>
-            {% if bill %}<form action="{{ prototype_url }}/bills/{{ bill.id }}/delete{{ query }}" method="post" hx-post="{{ prototype_url }}/bills/{{ bill.id }}/delete{{ query }}" hx-target="#daisy-workspace" hx-swap="outerMorph" hx-confirm="Delete {{ bill.name }} with all its payments, invoices and adjustments? This cannot be undone. Deactivate it instead to keep the history."><button class="btn delete-button">{{ icon('trash', 15) }} Delete</button></form>{% endif %}
+            {% if bill %}<form action="{{ prototype_url }}/bills/{{ bill.id }}/delete{{ query }}" method="post" hx-post="{{ prototype_url }}/bills/{{ bill.id }}/delete{{ query }}" hx-target="#daisy-workspace" hx-swap="outerMorph" hx-confirm="Delete {{ bill.name }} with all its bills, payments and adjustments? This cannot be undone. Deactivate it instead to keep the history."><button class="btn delete-button">{{ icon('trash', 15) }} Delete</button></form>{% endif %}
         </div>
     </header>
     <div id="page-feedback" aria-live="polite">{% include 'daisyui_test/_feedback.html' %}</div>
@@ -24,8 +24,8 @@
         <div class="editor-field editor-wide"><span>Options</span><div class="option-row">
             <label class="option-checkbox"><input type="checkbox" class="checkbox checkbox-xs" name="is_auto_pay" value="true" {% if bill and bill.is_auto_pay %}checked{% endif %}> Auto-pay</label>
             <label class="option-checkbox"><input type="checkbox" class="checkbox checkbox-xs" name="is_due_date_confirmed" value="true" {% if bill and bill.is_due_date_confirmed %}checked{% endif %}> The bill has arrived (due date confirmed)</label>
-            {% if bill and bill.ledger_enabled %}<input type="hidden" name="ledger_enabled" value="true"><span class="item-context">Invoices, payments and credit are tracked; that history is kept.</span>
-            {% else %}<label class="option-checkbox"><input type="checkbox" class="checkbox checkbox-xs" name="ledger_enabled" value="true"> Track invoices, payments and account credit</label>{% endif %}
+            {% if bill and bill.ledger_enabled %}<input type="hidden" name="ledger_enabled" value="true"><span class="item-context">Bills, payments and credit are tracked; that history is kept.</span>
+            {% else %}<label class="option-checkbox"><input type="checkbox" class="checkbox checkbox-xs" name="ledger_enabled" value="true"> Track bills, payments and account credit</label>{% endif %}
         </div></div>
         <label class="editor-field editor-wide" for="bill-note"><span>Note</span><textarea id="bill-note" class="textarea textarea-sm" name="note" rows="2">{{ bill.note or '' if bill else '' }}</textarea></label>
     </form>

@@ -3,7 +3,7 @@
 {%- endmacro %}
 <section id="reconciliation" style="margin-top:24px; max-width:1200px;">
     <h3>Check against supplier statement</h3>
-    <p class="dates">Compare the supplier's balance with recorded events through the end of the selected date. Later invoices and payments are excluded. Check posting dates if the supplier and app processed a payment on different days. Recording a statement does not change money owed or paid.</p>
+    <p class="dates">Compare the supplier's balance with recorded events through the end of the selected date. Later bills and payments are excluded. Check posting dates if the supplier and app processed a payment on different days. Recording a statement does not change money owed or paid.</p>
     <details style="margin:12px 0;"><summary>Record supplier balance</summary>
         <form action="{{ request.scope.root_path }}/bills/{{ bill.id }}/statements" method="post" style="margin-top:8px;" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input name="request_token" type="hidden" value="{{ new_invoice_token() }}">
@@ -23,9 +23,9 @@
             <td>{{ balance(row.app_cents) }}</td>
             <td>{% if row.difference_cents is none %}—{% else %}{{ '+' if row.difference_cents > 0 else '-' if row.difference_cents < 0 else '' }}{{ bill.currency_symbol }}{{ row.difference_cents|abs|cents }}{% endif %}</td>
             <td><strong style="color:{{ '#15803d' if row.status == 'Match' else '#b45309' }};">{{ row.status }}</strong>
-                {% if row.status == 'Missing invoice issue dates' %}<p class="dates">Provisional comparison. Enter missing invoice issue dates for an accurate dated balance.</p>{% endif %}
+                {% if row.status == 'Missing bill issue dates' %}<p class="dates">Provisional comparison. Enter missing bill issue dates for an accurate dated balance.</p>{% endif %}
                 {% if row.note %}<p class="dates">{{ row.note }}</p>{% endif %}
-                {% if row.invoice %}<p><a href="#invoice-{{ row.invoice.id }}">Edit invoice statement</a></p>{% else %}
+                {% if row.invoice %}<p><a href="#invoice-{{ row.invoice.id }}">Edit bill statement</a></p>{% else %}
                 <details><summary>Edit supplier balance</summary>
                     <form action="{{ request.scope.root_path }}/bills/{{ bill.id }}/statements" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
                         <input name="request_token" type="hidden" value="{{ new_invoice_token() }}">

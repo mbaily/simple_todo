@@ -16,7 +16,7 @@ def _fingerprint(values):
 def validate_refund_credit(bill, cents, effective_date, adjustment=None):
     balance, complete = balance_as_of(bill, effective_date, exclude_adjustment=adjustment)
     if not complete:
-        raise ValueError('Enter missing invoice issue dates before recording a refund so the credit available on that date can be checked.')
+        raise ValueError('Enter missing bill issue dates before recording a refund so the credit available on that date can be checked.')
     if cents > max(0, -balance):
         raise ValueError('The refund exceeds the credit recorded on that date. Record any missing supplier credit or opening balance first.')
 
@@ -97,7 +97,7 @@ def statement_comparisons(bill):
     rows = [{'as_of_date': s.as_of_date, 'supplier_cents': s.balance_cents, 'source': 'Account statement',
              'note': s.note, 'statement': s, 'invoice': None} for s in bill.statements]
     rows += [{'as_of_date': i.invoice_date, 'supplier_cents': i.statement_balance_cents,
-              'source': 'Invoice ' + i.invoice_number if i.invoice_number else 'Invoice statement', 'note': None,
+              'source': 'Bill ' + i.invoice_number if i.invoice_number else 'Bill statement', 'note': None,
               'statement': None, 'invoice': i} for i in bill.invoices if i.statement_balance_cents is not None]
     for row in rows:
         if row['as_of_date'] is None:
@@ -106,5 +106,5 @@ def statement_comparisons(bill):
             balance, complete = balance_as_of(bill, row['as_of_date'])
             difference = row['supplier_cents'] - balance
             row.update(app_cents=balance, difference_cents=difference,
-                       status='Missing invoice issue dates' if not complete else 'Match' if difference == 0 else 'Difference')
+                       status='Missing bill issue dates' if not complete else 'Match' if difference == 0 else 'Difference')
     return sorted(rows, key=lambda row: row['as_of_date'] or datetime.min, reverse=True)

@@ -10,18 +10,24 @@
 {% endmacro %}
 {% macro pay_form(bill) %}
 {% set days_away = bill.days_until_due(now) %}
+{% set one_step = not bill.open_invoice %}
+{% set has_credit = one_step and bill.ledger_enabled and bill.credit_cents > 0 %}
 <form class="bill-form" action="{{ prototype_url }}/bills/{{ bill.id }}/pay{{ query }}" method="post" hx-post="{{ prototype_url }}/bills/{{ bill.id }}/pay{{ query }}" hx-target="#daisy-workspace" hx-swap="outerMorph" hx-disable="find button[type=submit]">
     <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
-    {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% endif %}
+    {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% else %}<input type="hidden" name="create_invoice" value="true">{% endif %}
     {% if days_away is not none and days_away < 0 %}<p class="bill-form-note late-text">Paying {{ -days_away }} {{ 'day' if days_away == -1 else 'days' }} late.</p>{% endif %}
+    {% if has_credit %}<p class="bill-form-note">Records the bill and payment in one step. {{ bill.currency_symbol }}{{ bill.credit_cents|cents }} credit will be applied automatically.</p>
+    {% elif one_step %}<p class="bill-form-note">Records the bill and payment in one step.</p>{% endif %}
     <div class="bill-fields">
-        <label><span>Amount paid</span><input class="input input-sm" name="amount_paid" inputmode="decimal" value="{{ bill|bill_amount }}" aria-label="Amount paid for {{ bill.name }}"></label>
+        {% if has_credit %}<label><span>Bill amount</span><input class="input input-sm" name="bill_amount" inputmode="decimal" value="{{ bill|bill_amount }}" aria-label="Bill charge for {{ bill.name }}"></label>{% endif %}
+        <label><span>Amount paid</span><input class="input input-sm" name="amount_paid" inputmode="decimal" value="{{ bill|bill_cash_after_credit if has_credit else bill|bill_amount }}" aria-label="Amount paid for {{ bill.name }}"></label>
         <label><span>Paid on</span><input class="input input-sm" type="date" name="paid_date" value="{{ now.strftime('%Y-%m-%d') }}" max="{{ now.strftime('%Y-%m-%d') }}"></label>
         <label><span>Due date on the bill</span><input class="input input-sm" type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}"></label>
         <label class="grow"><span>Note</span><input class="input input-sm" name="note" placeholder="Optional"></label>
         <label><span>Next due (optional)</span><input class="input input-sm" type="date" name="next_due_override" title="Leave blank to move to the next cycle automatically"></label>
     </div>
-    <button type="submit" class="btn btn-primary btn-sm">{{ icon('check', 14) }} Record payment</button>
+    {% if one_step %}<div class="bill-form-actions"><label class="option-checkbox"><input type="checkbox" class="checkbox checkbox-xs" name="allow_duplicate" value="true"> Record as a separate bill even if it looks like a duplicate</label><button type="submit" class="btn btn-primary btn-sm">{{ icon('check', 14) }} Record payment</button></div>
+    {% else %}<button type="submit" class="btn btn-primary btn-sm">{{ icon('check', 14) }} Record payment</button>{% endif %}
 </form>
 {% endmacro %}
 {% macro confirm_form(bill) %}
@@ -29,18 +35,18 @@
     <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
     <p class="bill-form-note">Enter the due date and amount from the provider's bill.</p>
     <div class="bill-fields">
-        {% if bill.ordered_invoices %}<label class="grow"><span>Invoice</span><select class="select select-sm" name="invoice_target" data-invoice-target>
-            <option value="new" data-number="" data-issued="" data-due="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}" data-amount="{{ '%.2f'|format(bill.effective_amount) if not bill.open_invoice and bill.effective_amount is not none else '' }}">Record a new invoice</option>
+        {% if bill.ordered_invoices %}<label class="grow"><span>Bill</span><select class="select select-sm" name="invoice_target" data-invoice-target>
+            <option value="new" data-number="" data-issued="" data-due="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}" data-amount="{{ '%.2f'|format(bill.effective_amount) if not bill.open_invoice and bill.effective_amount is not none else '' }}">Record a new bill</option>
             {% for invoice in bill.ordered_invoices|reverse %}<option value="{{ invoice.id }}" data-number="{{ invoice.invoice_number or '' }}" data-issued="{{ invoice.invoice_date.strftime('%Y-%m-%d') if invoice.invoice_date else '' }}" data-due="{{ invoice.due_date_iso }}" data-amount="{{ invoice.amount_cents|cents }}">Correct {{ invoice.invoice_number or (invoice.invoice_date.strftime('%Y-%m-%d') if invoice.invoice_date else 'due ' ~ (invoice.due_date_iso or 'unknown')) }} · {{ bill.currency_symbol }}{{ invoice.amount_cents|cents }} · {{ 'Outstanding' if invoice.outstanding_cents else 'Settled' }}</option>{% endfor %}
         </select></label>{% else %}<input type="hidden" name="invoice_target" value="new">{% endif %}
         <label><span>Due date</span><input class="input input-sm" type="date" name="actual_due_date" value="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}"></label>
-        <label><span>Amount</span><input class="input input-sm" name="actual_amount" inputmode="decimal" value="{{ '%.2f'|format(bill.effective_amount) if not bill.open_invoice and bill.effective_amount is not none else '' }}" aria-label="Invoice amount for {{ bill.name }}"></label>
+        <label><span>Amount</span><input class="input input-sm" name="actual_amount" inputmode="decimal" value="{{ '%.2f'|format(bill.effective_amount) if not bill.open_invoice and bill.effective_amount is not none else '' }}" aria-label="Bill amount for {{ bill.name }}"></label>
         <label><span>Amount shown is</span><select class="select select-sm" name="amount_type" data-amount-type><option value="gross">The charge before credit</option><option value="net">Owing after credit</option></select></label>
-        <label class="invoice-credit" hidden><span>Credit applied on the invoice</span><input class="input input-sm" name="credit_applied" inputmode="decimal" disabled placeholder="Optional"></label>
-        <label><span>Invoice number</span><input class="input input-sm" name="invoice_number" maxlength="255" placeholder="Optional"></label>
+        <label class="invoice-credit" hidden><span>Credit applied on the bill</span><input class="input input-sm" name="credit_applied" inputmode="decimal" disabled placeholder="Optional"></label>
+        <label><span>Bill number</span><input class="input input-sm" name="invoice_number" maxlength="255" placeholder="Optional"></label>
         <label><span>Issue date</span><input class="input input-sm" type="date" name="invoice_date" title="Required when the amount is owing after credit"></label>
     </div>
-    <div class="bill-form-actions"><label class="option-checkbox"><input type="checkbox" class="checkbox checkbox-xs" name="allow_duplicate" value="true"> Record as a separate invoice even if it looks like a duplicate</label><button type="submit" class="btn btn-primary btn-sm">{{ icon('check', 14) }} Save bill details</button></div>
+    <div class="bill-form-actions"><label class="option-checkbox"><input type="checkbox" class="checkbox checkbox-xs" name="allow_duplicate" value="true"> Record as a separate bill even if it looks like a duplicate</label><button type="submit" class="btn btn-primary btn-sm">{{ icon('check', 14) }} Save bill details</button></div>
 </form>
 {% endmacro %}
 {% macro bill_row(bill, section) %}
@@ -57,7 +63,7 @@
             {% elif bill.next_due_date_formatted %}<span class="item-context {{ 'late-text' if days_away is not none and days_away < 0 else '' }}">{% set est = '' if bill.is_due_date_confirmed else 'estimated ' %}{% if days_away is none %}{{ est }}due {{ bill.next_due_date_formatted }}{% elif days_away < 0 %}{{ -days_away }} {{ 'day' if days_away == -1 else 'days' }} overdue · {{ est }}due {{ bill.next_due_date_formatted }}{% elif days_away == 0 %}{{ est }}due today{% else %}{{ est }}due {{ bill.next_due_date_formatted }} · in {{ days_away }} {{ 'day' if days_away == 1 else 'days' }}{% endif %}</span>{% endif %}
         </div>
         <div class="item-tags">
-            {% if section != 'inactive' %}{% if bill.is_due_date_confirmed %}<span class="badge badge-sm badge-confirmed">Invoice confirmed</span>{% endif %}{% else %}<span class="badge badge-sm badge-ghost">Inactive</span>{% endif %}
+            {% if section != 'inactive' %}{% if bill.is_due_date_confirmed %}<span class="badge badge-sm badge-confirmed">Bill confirmed</span>{% endif %}{% else %}<span class="badge badge-sm badge-ghost">Inactive</span>{% endif %}
             {% if bill.is_auto_pay %}<span class="badge badge-sm badge-outline">Auto-pay</span>{% endif %}
             {% if bill.category %}<span class="badge badge-sm badge-outline tag">{{ bill.category }}</span>{% endif %}
             {% if bill.ledger_enabled %}<a class="badge badge-sm badge-outline ledger-badge" href="{{ prototype_url }}/bills/{{ bill.id }}#billing">Credit {{ bill.currency_symbol }}{{ bill.credit_cents|cents }} · Owing {{ bill.currency_symbol }}{{ bill.outstanding_cents|cents }}</a>{% endif %}
@@ -69,8 +75,7 @@
         {% if section == 'inactive' %}
         <form action="{{ prototype_url }}/bills/{{ bill.id }}/active{{ query }}" method="post" hx-post="{{ prototype_url }}/bills/{{ bill.id }}/active{{ query }}" hx-target="#daisy-workspace" hx-swap="outerMorph" hx-disable="find button"><input type="hidden" name="active" value="true"><button class="btn btn-sm">Reactivate</button></form>
         {% elif section != 'unscheduled' %}
-        {% if not bill.ledger_enabled or bill.open_invoice or section == 'covered_early' %}<button type="button" class="btn btn-sm {{ 'btn-primary' if section in ['overdue', 'due_today'] else '' }}" data-command="bill-panel" data-panel="pay-{{ bill.id }}" aria-expanded="false" aria-controls="pay-{{ bill.id }}">{{ 'Pay next cycle' if section == 'covered_early' else 'Record payment' }}</button>
-        {% else %}<a class="btn btn-sm" href="{{ prototype_url }}/bills/{{ bill.id }}#billing">Invoice or extra payment</a>{% endif %}
+        <button type="button" class="btn btn-sm {{ 'btn-primary' if section in ['overdue', 'due_today'] else '' }}" data-command="bill-panel" data-panel="pay-{{ bill.id }}" aria-expanded="false" aria-controls="pay-{{ bill.id }}">{{ 'Pay next cycle' if section == 'covered_early' else 'Record payment' }}</button>
         {% endif %}
         {% if section != 'inactive' %}<button type="button" class="btn btn-sm btn-ghost" data-command="bill-panel" data-panel="confirm-{{ bill.id }}" aria-expanded="false" aria-controls="confirm-{{ bill.id }}">{{ 'Set due date' if section == 'unscheduled' else 'Confirm bill' }}</button>{% endif %}
         <details class="dropdown dropdown-end row-dropdown">

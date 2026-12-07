@@ -233,7 +233,7 @@ def test_net_edit_keeps_order_of_same_day_invoices(account):
 def test_net_invoice_requires_issue_date_without_changing_ledger(account):
     db, bill, client = account
     response = client.post(f'/bills/{bill.id}/invoices', data={'amount': '100', 'amount_type': 'net'})
-    assert response.status_code == 400 and 'invoice issue date' in response.text
+    assert response.status_code == 400 and 'bill issue date' in response.text
     db.refresh(bill)
     assert not bill.ledger_enabled and not bill.invoices
 
@@ -242,7 +242,7 @@ def test_net_invoice_with_unknown_other_issue_dates_rejected(account):
     db, bill, client = account
     post(client, f'/bills/{bill.id}/invoices', {'amount': '40', 'due_date': '2026-10-26'})
     response = client.post(f'/bills/{bill.id}/invoices', data={'amount': '100', 'amount_type': 'net', 'invoice_date': '2026-09-10'})
-    assert response.status_code == 400 and 'missing invoice issue dates' in response.text
+    assert response.status_code == 400 and 'missing bill issue dates' in response.text
     assert len(bill.invoices) == 1 and bill.outstanding_cents == 4000
 
 
@@ -264,7 +264,7 @@ def test_refund_rejects_unknown_issue_date_then_validates_real_dated_credit(acco
     post(client, f'/bills/{bill.id}/extra-payment', {'amount_paid': '100', 'paid_date': '2026-10-03'})
     data = {'kind': 'refund', 'amount': '100', 'effective_date': '2026-10-04', 'request_token': 'dated-refund'}
     response = client.post(f'/bills/{bill.id}/adjustments', data=data)
-    assert response.status_code == 400 and 'missing invoice issue dates' in response.text
+    assert response.status_code == 400 and 'missing bill issue dates' in response.text
     assert not bill.adjustments and bill.outstanding_cents == bill.credit_cents == 0
     post(client, f'/bills/{bill.id}/invoices', {'invoice_id': inv.id, 'amount': '100', 'invoice_date': '2026-10-01'})
     response = client.post(f'/bills/{bill.id}/adjustments', data=data)

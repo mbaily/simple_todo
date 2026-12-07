@@ -1446,7 +1446,7 @@ def test_bill_history_badges_rendered(db_session):
 
     res = client.get(f"/bills/{bill.id}/history")
     assert res.status_code == 200
-    assert "Invoice confirmed" in res.text
+    assert "Bill confirmed" in res.text
     assert "auto" in res.text
     assert "Streaming" in res.text
 
@@ -1963,7 +1963,7 @@ def test_covered_early_confirmed_badge_rendered(db_session):
     assert res.status_code == 200
     assert "Council Rates" in res.text
     # Should show confirmed badge rather than plain "Next estimated due"
-    assert "Invoice confirmed" in res.text
+    assert "Bill confirmed" in res.text
 
     app.dependency_overrides.clear()
 

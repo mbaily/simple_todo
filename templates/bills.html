@@ -264,8 +264,8 @@
         <label>Category: <input type="text" name="category" placeholder="e.g. Utilities" style="width: 150px;"></label>
         <label><input type="checkbox" name="is_auto_pay" value="true"> Auto-pay</label>
         <label><input type="checkbox" name="is_due_date_confirmed" value="true"> Bill already arrived (confirmed due date)</label><br>
-        <label><input type="checkbox" name="ledger_enabled" value="true"> Track invoices, payments and account credit</label>
-        <p class="dates">Use for accounts with partial payments, credits or refunds. Recording a confirmed invoice also enables tracking.</p>
+        <label><input type="checkbox" name="ledger_enabled" value="true"> Track bills, payments and account credit</label>
+        <p class="dates">Use for accounts with partial payments, credits or refunds. Recording a confirmed bill also enables tracking.</p>
         <label>Note: <input type="text" name="note" placeholder="optional" style="width: 300px;"></label><br>
         <label>
             <input type="checkbox" id="use-color-create" onchange="onCreateColorToggle(this)"> Custom colour:
@@ -291,25 +291,30 @@
             {% if bill.effective_amount is not none %}<span class="bill-amount">{% if bill.is_estimated %}~{% endif %}{{ bill.currency_symbol }}{{ bill|bill_amount }}{% if bill.is_estimated %} <span class="bill-est-badge" style="background:#e0e7ff; color:#3730a3;" title="Estimated from payment history">Est.</span>{% endif %}</span>{% endif %}
             <span class="bill-due">due {{ bill.next_due_date_formatted }}</span>
             {% if bill.is_auto_pay %}<span class="bill-auto-badge">auto</span>{% endif %}
-            {% if bill.is_due_date_confirmed %}<span class="bill-confirmed-badge">Invoice confirmed</span>{% else %}<span class="bill-est-badge">Est.</span>{% endif %}
+            {% if bill.is_due_date_confirmed %}<span class="bill-confirmed-badge">Bill confirmed</span>{% else %}<span class="bill-est-badge">Est.</span>{% endif %}
             {% if bill.category %}<span class="bill-category">{{ bill.category }}</span>{% endif %}
-            {% if not bill.ledger_enabled or bill.open_invoice %}<button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em; font-weight:bold;">Record payment</button>{% else %}<a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history#billing" style="font-size:0.8em;">Record invoice / extra payment</a>{% endif %}
+            <button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em; font-weight:bold;">Record payment</button>
             <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.8em;">Confirm Bill</button>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/edit" style="font-size:0.8em;">Edit</a>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history" style="font-size:0.8em;">History</a>
         </div>
         <!-- Pay Form -->
+        {% set one_step = not bill.open_invoice %}
+        {% set has_credit = one_step and bill.ledger_enabled and bill.credit_cents > 0 %}
         <form class="pay-form" id="pay-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/pay" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
-            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% endif %}
+            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% else %}<input type="hidden" name="create_invoice" value="true">{% endif %}
             {% set days_away = bill.days_until_due(now) %}
             {% set days_late = -days_away if days_away is not none else 0 %}
             <div style="font-size:0.85em; margin-bottom:6px; color:#4b5563;">
                 Paying bill: <strong>{{ bill.name }}</strong>
                 {% if days_late > 0 %}<span style="color:#dc2626; margin-left:6px;">(paying {{ days_late }} days late)</span>{% endif %}
+                {% if has_credit %}<span style="margin-left:6px;">— records bill and payment in one step ({{ bill.currency_symbol }}{{ bill.credit_cents|cents }} credit applied automatically)</span>
+                {% elif one_step %}<span style="margin-left:6px;">— records bill and payment in one step</span>{% endif %}
             </div>
-            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due according to invoice"></label>
-            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_amount }}" style="width:80px;"></label>
+            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due"></label>
+            {% if has_credit %}<label>Bill amount: <input type="text" name="bill_amount" value="{{ bill|bill_amount }}" style="width:80px;"></label>{% endif %}
+            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_cash_after_credit if has_credit else bill|bill_amount }}" style="width:80px;"></label>
             <label>Paid date: <input type="date" name="paid_date" value="{{ now.strftime('%Y-%m-%d') }}" max="{{ now.strftime('%Y-%m-%d') }}"></label>
             <label>Note: <input type="text" name="note" placeholder="optional" style="width:140px;"></label>
             <details style="display:inline-block; margin-left:6px; font-size:0.85em;">
@@ -322,7 +327,7 @@
         <form class="confirm-form" id="confirm-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/confirm-invoice" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
             {% include 'partials/confirm_invoice_target.html' %}
-            <label>Supplier invoice number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
+            <label>Supplier bill number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
             <label>Issue date: <input type="date" name="invoice_date" value="" title="Required for an amount owing after credit"></label>
             <div style="font-size:0.85em; margin-bottom:6px;">Set exact date and amount from provider's bill:</div>
             <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}"></label>
@@ -349,23 +354,28 @@
             {% if bill.effective_amount is not none %}<span class="bill-amount">{% if bill.is_estimated %}~{% endif %}{{ bill.currency_symbol }}{{ bill|bill_amount }}{% if bill.is_estimated %} <span class="bill-est-badge" style="background:#e0e7ff; color:#3730a3;" title="Estimated from payment history">Est.</span>{% endif %}</span>{% endif %}
             <span class="bill-due">due today ({{ bill.next_due_date_formatted }})</span>
             {% if bill.is_auto_pay %}<span class="bill-auto-badge">auto</span>{% endif %}
-            {% if bill.is_due_date_confirmed %}<span class="bill-confirmed-badge">Invoice confirmed</span>{% else %}<span class="bill-est-badge">Est.</span>{% endif %}
+            {% if bill.is_due_date_confirmed %}<span class="bill-confirmed-badge">Bill confirmed</span>{% else %}<span class="bill-est-badge">Est.</span>{% endif %}
             {% if bill.category %}<span class="bill-category">{{ bill.category }}</span>{% endif %}
-            {% if not bill.ledger_enabled or bill.open_invoice %}<button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em; font-weight:bold;">Record payment</button>{% else %}<a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history#billing" style="font-size:0.8em;">Record invoice / extra payment</a>{% endif %}
+            <button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em; font-weight:bold;">Record payment</button>
             <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.8em;">Confirm Bill</button>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/edit" style="font-size:0.8em;">Edit</a>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history" style="font-size:0.8em;">History</a>
         </div>
         <!-- Pay Form -->
+        {% set one_step = not bill.open_invoice %}
+        {% set has_credit = one_step and bill.ledger_enabled and bill.credit_cents > 0 %}
         <form class="pay-form" id="pay-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/pay" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
-            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% endif %}
+            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% else %}<input type="hidden" name="create_invoice" value="true">{% endif %}
             <div style="font-size:0.85em; margin-bottom:6px; color:#4b5563;">
                 Paying bill: <strong>{{ bill.name }}</strong>
                 <span style="color:#2563eb; margin-left:6px;">(due today)</span>
+                {% if has_credit %}<span style="margin-left:6px;">— records bill and payment in one step ({{ bill.currency_symbol }}{{ bill.credit_cents|cents }} credit applied automatically)</span>
+                {% elif one_step %}<span style="margin-left:6px;">— records bill and payment in one step</span>{% endif %}
             </div>
-            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due according to invoice"></label>
-            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_amount }}" style="width:80px;"></label>
+            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due"></label>
+            {% if has_credit %}<label>Bill amount: <input type="text" name="bill_amount" value="{{ bill|bill_amount }}" style="width:80px;"></label>{% endif %}
+            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_cash_after_credit if has_credit else bill|bill_amount }}" style="width:80px;"></label>
             <label>Paid date: <input type="date" name="paid_date" value="{{ now.strftime('%Y-%m-%d') }}" max="{{ now.strftime('%Y-%m-%d') }}"></label>
             <label>Note: <input type="text" name="note" placeholder="optional" style="width:140px;"></label>
             <details style="display:inline-block; margin-left:6px; font-size:0.85em;">
@@ -378,7 +388,7 @@
         <form class="confirm-form" id="confirm-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/confirm-invoice" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
             {% include 'partials/confirm_invoice_target.html' %}
-            <label>Supplier invoice number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
+            <label>Supplier bill number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
             <label>Issue date: <input type="date" name="invoice_date" value="" title="Required for an amount owing after credit"></label>
             <div style="font-size:0.85em; margin-bottom:6px;">Set exact date and amount from provider's bill:</div>
             <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}"></label>
@@ -406,29 +416,34 @@
             <span class="bill-due">due {{ bill.next_due_date_formatted }}</span>
             {% if bill.is_auto_pay %}<span class="bill-auto-badge">auto</span>{% endif %}
             {% if bill.is_due_date_confirmed %}
-                <span class="bill-confirmed-badge" title="Invoice confirmed">Invoice confirmed</span>
+                <span class="bill-confirmed-badge" title="Bill confirmed">Bill confirmed</span>
             {% else %}
                 <span class="bill-est-badge" title="Projected estimate">Est.</span>
             {% endif %}
             {% if bill.category %}<span class="bill-category">{{ bill.category }}</span>{% endif %}
             {% if bill.is_active %}
-            {% if not bill.ledger_enabled or bill.open_invoice %}<button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em;">Record payment</button>{% else %}<a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history#billing" style="font-size:0.8em;">Record invoice / extra payment</a>{% endif %}
-            <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.8em;" title="Set actual bill invoice due date & amount">Confirm Bill</button>
+            <button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em;">Record payment</button>
+            <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.8em;" title="Set actual bill due date & amount">Confirm Bill</button>
             {% endif %}
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/edit" style="font-size:0.8em;">Edit</a>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history" style="font-size:0.8em;">History</a>
         </div>
         <!-- Pay Form -->
+        {% set one_step = not bill.open_invoice %}
+        {% set has_credit = one_step and bill.ledger_enabled and bill.credit_cents > 0 %}
         <form class="pay-form" id="pay-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/pay" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
-            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% endif %}
+            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% else %}<input type="hidden" name="create_invoice" value="true">{% endif %}
             {% set days_ahead = bill.days_until_due(now) or 0 %}
             <div style="font-size:0.85em; margin-bottom:6px; color:#4b5563;">
                 Paying bill: <strong>{{ bill.name }}</strong>
                 {% if days_ahead > 0 %}<span style="color:#15803d; margin-left:6px;">(paying {{ days_ahead }} days early)</span>{% endif %}
+                {% if has_credit %}<span style="margin-left:6px;">— records bill and payment in one step ({{ bill.currency_symbol }}{{ bill.credit_cents|cents }} credit applied automatically)</span>
+                {% elif one_step %}<span style="margin-left:6px;">— records bill and payment in one step</span>{% endif %}
             </div>
-            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due according to invoice"></label>
-            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_amount }}" style="width:80px;"></label>
+            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due"></label>
+            {% if has_credit %}<label>Bill amount: <input type="text" name="bill_amount" value="{{ bill|bill_amount }}" style="width:80px;"></label>{% endif %}
+            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_cash_after_credit if has_credit else bill|bill_amount }}" style="width:80px;"></label>
             <label>Paid date: <input type="date" name="paid_date" value="{{ now.strftime('%Y-%m-%d') }}" max="{{ now.strftime('%Y-%m-%d') }}"></label>
             <label>Note: <input type="text" name="note" placeholder="optional" style="width:140px;"></label>
             <details style="display:inline-block; margin-left:6px; font-size:0.85em;">
@@ -441,7 +456,7 @@
         <form class="confirm-form" id="confirm-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/confirm-invoice" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
             {% include 'partials/confirm_invoice_target.html' %}
-            <label>Supplier invoice number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
+            <label>Supplier bill number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
             <label>Issue date: <input type="date" name="invoice_date" value="" title="Required for an amount owing after credit"></label>
             <div style="font-size:0.85em; margin-bottom:6px;">Set exact date and amount from provider's bill:</div>
             <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}"></label>
@@ -484,28 +499,33 @@
             {% endif %}
             <span class="bill-due" style="margin-left: 4px;">• Next due: <strong>{{ bill.next_due_date_formatted }}</strong>{% if bill.effective_amount is not none %} ({% if bill.is_estimated %}~{% endif %}{{ bill.currency_symbol }}{{ bill|bill_amount }}){% endif %}</span>
             {% if bill.is_due_date_confirmed %}
-                <span class="bill-confirmed-badge" title="Invoice confirmed">Invoice confirmed</span>
+                <span class="bill-confirmed-badge" title="Bill confirmed">Bill confirmed</span>
             {% else %}
                 <span class="bill-est-badge" title="Projected estimate">Est.</span>
             {% endif %}
             {% if bill.is_auto_pay %}<span class="bill-auto-badge">auto</span>{% endif %}
             {% if bill.category %}<span class="bill-category">{{ bill.category }}</span>{% endif %}
             <button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.75em; opacity: 0.8;" title="Pay next cycle in advance">Pay Next Cycle</button>
-            <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.75em; opacity: 0.8;" title="Set actual bill invoice due date & amount for next cycle">Confirm Bill</button>
+            <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.75em; opacity: 0.8;" title="Set actual bill due date & amount for next cycle">Confirm Bill</button>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/edit" style="font-size:0.8em;">Edit</a>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history" style="font-size:0.8em;">History</a>
         </div>
         <!-- Pay Form (for paying next cycle early) -->
+        {% set one_step = not bill.open_invoice %}
+        {% set has_credit = one_step and bill.ledger_enabled and bill.credit_cents > 0 %}
         <form class="pay-form" id="pay-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/pay" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
-            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% endif %}
+            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% else %}<input type="hidden" name="create_invoice" value="true">{% endif %}
             {% set days_ahead = bill.days_until_due(now) or 0 %}
             <div style="font-size:0.85em; margin-bottom:6px; color:#4b5563;">
                 Paying ahead for next cycle: <strong>{{ bill.name }}</strong>
                 {% if days_ahead > 0 %}<span style="color:#15803d; margin-left:6px;">(paying {{ days_ahead }} days early)</span>{% endif %}
+                {% if has_credit %}<span style="margin-left:6px;">— records bill and payment in one step ({{ bill.currency_symbol }}{{ bill.credit_cents|cents }} credit applied automatically)</span>
+                {% elif one_step %}<span style="margin-left:6px;">— records bill and payment in one step</span>{% endif %}
             </div>
             <label>Cycle due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Cycle due date"></label>
-            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_amount }}" style="width:80px;"></label>
+            {% if has_credit %}<label>Bill amount: <input type="text" name="bill_amount" value="{{ bill|bill_amount }}" style="width:80px;"></label>{% endif %}
+            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_cash_after_credit if has_credit else bill|bill_amount }}" style="width:80px;"></label>
             <label>Paid date: <input type="date" name="paid_date" value="{{ now.strftime('%Y-%m-%d') }}" max="{{ now.strftime('%Y-%m-%d') }}"></label>
             <label>Note: <input type="text" name="note" placeholder="optional" style="width:140px;"></label>
             <details style="display:inline-block; margin-left:6px; font-size:0.85em;">
@@ -518,7 +538,7 @@
         <form class="confirm-form" id="confirm-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/confirm-invoice" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
             {% include 'partials/confirm_invoice_target.html' %}
-            <label>Supplier invoice number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
+            <label>Supplier bill number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
             <label>Issue date: <input type="date" name="invoice_date" value="" title="Required for an amount owing after credit"></label>
             <div style="font-size:0.85em; margin-bottom:6px;">Set exact date and amount from provider's bill for next cycle:</div>
             <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}"></label>
@@ -548,23 +568,28 @@
             {% if bill.is_auto_pay %}<span class="bill-auto-badge">auto</span>{% endif %}
             {% if bill.category %}<span class="bill-category">{{ bill.category }}</span>{% endif %}
             {% if bill.is_active %}
-            {% if not bill.ledger_enabled or bill.open_invoice %}<button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em;">Record payment</button>{% else %}<a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history#billing" style="font-size:0.8em;">Record invoice / extra payment</a>{% endif %}
-            <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.8em;" title="Set actual bill invoice due date & amount">Confirm Bill</button>
+            <button type="button" onclick="togglePayForm({{ bill.id }})" style="font-size:0.8em;">Record payment</button>
+            <button type="button" onclick="toggleConfirmForm({{ bill.id }})" style="font-size:0.8em;" title="Set actual bill due date & amount">Confirm Bill</button>
             {% endif %}
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/edit" style="font-size:0.8em;">Edit</a>
             <a href="{{ request.scope.root_path }}/bills/{{ bill.id }}/history" style="font-size:0.8em;">History</a>
         </div>
         <!-- Pay Form -->
+        {% set one_step = not bill.open_invoice %}
+        {% set has_credit = one_step and bill.ledger_enabled and bill.credit_cents > 0 %}
         <form class="pay-form" id="pay-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/pay" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
-            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% endif %}
+            {% if bill.open_invoice %}<input type="hidden" name="invoice_id" value="{{ bill.open_invoice.id }}">{% else %}<input type="hidden" name="create_invoice" value="true">{% endif %}
             {% set days_ahead = bill.days_until_due(now) or 0 %}
             <div style="font-size:0.85em; margin-bottom:6px; color:#4b5563;">
                 Paying bill: <strong>{{ bill.name }}</strong>
                 {% if days_ahead > 0 %}<span style="color:#15803d; margin-left:6px;">(paying {{ days_ahead }} days early)</span>{% endif %}
+                {% if has_credit %}<span style="margin-left:6px;">— records bill and payment in one step ({{ bill.currency_symbol }}{{ bill.credit_cents|cents }} credit applied automatically)</span>
+                {% elif one_step %}<span style="margin-left:6px;">— records bill and payment in one step</span>{% endif %}
             </div>
-            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due according to invoice"></label>
-            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_amount }}" style="width:80px;"></label>
+            <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso }}" title="Actual date this bill was due"></label>
+            {% if has_credit %}<label>Bill amount: <input type="text" name="bill_amount" value="{{ bill|bill_amount }}" style="width:80px;"></label>{% endif %}
+            <label>Amount paid: <input type="text" name="amount_paid" value="{{ bill|bill_cash_after_credit if has_credit else bill|bill_amount }}" style="width:80px;"></label>
             <label>Paid date: <input type="date" name="paid_date" value="{{ now.strftime('%Y-%m-%d') }}" max="{{ now.strftime('%Y-%m-%d') }}"></label>
             <label>Note: <input type="text" name="note" placeholder="optional" style="width:140px;"></label>
             <details style="display:inline-block; margin-left:6px; font-size:0.85em;">
@@ -577,7 +602,7 @@
         <form class="confirm-form" id="confirm-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/confirm-invoice" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
             {% include 'partials/confirm_invoice_target.html' %}
-            <label>Supplier invoice number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
+            <label>Supplier bill number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
             <label>Issue date: <input type="date" name="invoice_date" value="" title="Required for an amount owing after credit"></label>
             <div style="font-size:0.85em; margin-bottom:6px;">Set exact date and amount from provider's bill:</div>
             <label>Actual due date: <input type="date" name="actual_due_date" value="{{ bill.next_due_date_iso if not bill.open_invoice else '' }}"></label>
@@ -613,7 +638,7 @@
         <form class="confirm-form" id="confirm-form-{{ bill.id }}" action="{{ request.scope.root_path }}/bills/{{ bill.id }}/confirm-invoice" method="post" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
             <input type="hidden" name="request_token" value="{{ new_invoice_token() }}">
             {% include 'partials/confirm_invoice_target.html' %}
-            <label>Supplier invoice number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
+            <label>Supplier bill number: <input name="invoice_number" type="text" maxlength="255" value="" placeholder="Optional"></label>
             <label>Issue date: <input type="date" name="invoice_date" value="" title="Required for an amount owing after credit"></label>
             <div style="font-size:0.85em; margin-bottom:6px;">Set first due date and expected amount:</div>
             <label>Due date: <input type="date" name="actual_due_date" value="{{ now.strftime('%Y-%m-%d') }}" required></label>

@@ -24,7 +24,7 @@ STRATEGIES = {"fixed": "Fixed amount", "rolling_avg": "Varies: rolling average",
 CURRENCIES = {"AUD": "AUD $", "USD": "USD $", "EUR": "EUR €", "GBP": "GBP £", "NZD": "NZD $", "CAD": "CAD $"}
 # History-page operations: name -> (action key, id field checked against the bill, success message).
 OPERATIONS = {
-    "invoice": ("save_invoice", None, "Invoice saved."),
+    "invoice": ("save_invoice", None, "Bill saved."),
     "pay": ("pay", None, "Payment recorded."),
     "extra-payment": ("extra_payment", None, "Extra payment recorded."),
     "adjustment": ("save_adjustment", None, "Adjustment saved."),
@@ -170,13 +170,13 @@ def attach_bill_routes(router, *, templates, get_db, actions, feedback, success)
             ctx = getattr(result, "context", {}) or {}
             existing, bill = ctx.get("existing"), ctx.get("bill")
             if ctx.get("same_number"):
-                text = "That supplier invoice number is already recorded for this bill. Check the number, or open the history to edit the existing invoice."
+                text = "That supplier bill number is already recorded for this account. Check the number, or open the history to edit the existing bill."
             else:
                 detail = ""
                 if existing is not None and bill is not None:
                     detail = f" ({bill.currency_symbol}{existing.amount_cents / 100:.2f}, due {existing.due_date_iso or 'unknown'})"
-                text = (f"This matches an invoice that is already recorded{detail}, so nothing was added. "
-                        "If the provider really issued a separate invoice, tick “Record as a separate invoice” and save again.")
+                text = (f"This matches a bill that is already recorded{detail}, so nothing was added. "
+                        "If the provider really issued a separate bill, tick “Record as a separate bill” and save again.")
             return feedback(request, db, "user", None, text, 409)
         if not message:
             return result
@@ -294,15 +294,19 @@ def attach_bill_routes(router, *, templates, get_db, actions, feedback, success)
     @router.post("/bills/{bill_id}/pay", response_class=HTMLResponse)
     def pay(request: Request, bill_id: int, amount_paid: str = Form(""), paid_date: str = Form(""),
             actual_due_date: str = Form(""), note: str = Form(""), next_due_override: str = Form(""),
-            invoice_id: int | None = Form(None), request_token: str = Form(""), db: Session = Depends(get_db)):
+            invoice_id: int | None = Form(None), create_invoice: bool = Form(False),
+            bill_amount: str | None = Form(None), allow_duplicate: bool = Form(False),
+            request_token: str = Form(""), db: Session = Depends(get_db)):
         try:
             bill = existing(db, bill_id)
         except HTTPException as exc:
             return feedback(request, db, "user", None, str(exc.detail), exc.status_code)
         name = bill.name
         return call_original(request, db, lambda: actions["pay"](
-            bill_id=bill_id, amount_paid=amount_paid.strip() or None, paid_date=paid_date, actual_due_date=actual_due_date,
-            note=note, next_due_override=next_due_override, invoice_id=invoice_id, request_token=request_token or None, db=db,
+            request=request, bill_id=bill_id, amount_paid=amount_paid.strip() or None, paid_date=paid_date,
+            actual_due_date=actual_due_date, note=note, next_due_override=next_due_override,
+            invoice_id=invoice_id, create_invoice=create_invoice, bill_amount=bill_amount,
+            allow_duplicate=allow_duplicate, request_token=request_token or None, db=db,
         ), f"Payment recorded for {name}.")
 
     @router.post("/bills/{bill_id}/confirm-invoice", response_class=HTMLResponse)
@@ -317,7 +321,7 @@ def attach_bill_routes(router, *, templates, get_db, actions, feedback, success)
         if not actual_due_date.strip() and not actual_amount.strip():
             return feedback(request, db, "user", None, "Enter the due date, the amount, or both from the bill.")
         if amount_type not in {"gross", "net"}:
-            return feedback(request, db, "user", None, "Choose how the amount is shown on the invoice.")
+            return feedback(request, db, "user", None, "Choose how the amount is shown on the bill.")
         name = bill.name
         return call_original(request, db, lambda: actions["confirm"](
             request=request, bill_id=bill_id, actual_due_date=actual_due_date, actual_amount=actual_amount,

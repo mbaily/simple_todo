@@ -19,12 +19,12 @@ class DuplicateInvoiceError(ValueError):
     def __init__(self, invoice, same_number=False):
         self.invoice_id = invoice.id
         self.same_number = same_number
-        super().__init__('An invoice with these dates or details is already recorded.')
+        super().__init__('A bill with these dates or details is already recorded.')
 
 
 def validate_invoice_account(bill, invoice):
     if invoice is not None and invoice.bill_id != bill.id:
-        raise ValueError('The payment and invoice must belong to the same bill account.')
+        raise ValueError('The payment and bill must belong to the same bill account.')
 
 
 def sync_invoice_due_date(bill, invoice, due):
@@ -122,6 +122,17 @@ def bill_amount(bill) -> str:
         return format_cents(bill.outstanding_cents)
     amount = bill.effective_amount
     return f'{amount:.2f}' if amount is not None else ''
+
+
+def bill_cash_after_credit(bill) -> str:
+    if bill.ledger_enabled and bill.outstanding_cents:
+        return format_cents(bill.outstanding_cents)
+    amount = bill.effective_amount
+    if amount is None:
+        return ''
+    est_cents = money_cents(f'{amount:.2f}')
+    credit = bill.credit_cents if bill.ledger_enabled else 0
+    return format_cents(max(0, est_cents - credit))
 
 
 def monthly_budget(bill):
@@ -233,7 +244,7 @@ def enable_ledger(db, bill):
         invoice = BillInvoice(
             bill=bill, due_date=payment.due_date, amount_cents=payment.amount_cents,
             is_legacy=True, settled_at=payment.paid_date, schedule_advanced=True,
-            note='Imported from payment history; original invoice charge was not recorded.',
+            note='Imported from payment history; original bill charge was not recorded.',
         )
         db.add(invoice)
         db.flush()
@@ -272,15 +283,15 @@ def balance_as_of(bill, as_of, exclude_adjustment=None):
 def credit_before_invoice(bill, issued, invoice=None):
     """Recover credit only when date-level history establishes transaction order."""
     if not isinstance(issued, datetime):
-        raise ValueError('Enter the invoice issue date to calculate the charge from an amount owing after credit, or enter the charge before credit.')
+        raise ValueError('Enter the bill issue date to calculate the charge from an amount owing after credit, or enter the charge before credit.')
     others = [i for i in bill.invoices if i != invoice]
     if any(i.invoice_date is None for i in others):
-        raise ValueError('Enter missing invoice issue dates before calculating historical credit, or enter the invoice charge before credit.')
+        raise ValueError('Enter missing bill issue dates before calculating historical credit, or enter the bill charge before credit.')
     cutoff = _midnight(issued)
     if (any(p.amount_cents and _midnight(p.paid_date) == cutoff for p in bill.payments)
             or any(_midnight(a.effective_date) == cutoff for a in bill.adjustments)
             or any(i.amount_cents and _midnight(i.invoice_date) == cutoff for i in others)):
-        raise ValueError('Transactions share the invoice issue date. Enter the credit applied shown on the invoice, including zero, or enter the charge before credit.')
+        raise ValueError('Transactions share the bill issue date. Enter the credit applied shown on the bill, including zero, or enter the charge before credit.')
     charges = sum(i.amount_cents for i in others if _midnight(i.invoice_date) < cutoff)
     receipts = sum(p.amount_cents or 0 for p in bill.payments if _midnight(p.paid_date) < cutoff)
     adjustments = sum(a.balance_delta_cents for a in bill.adjustments if _midnight(a.effective_date) < cutoff)
@@ -340,7 +351,7 @@ def reconcile_allocations(db, bill, update_schedule=True):
     adjustments = list(bill.adjustments)
     if (any(i.amount_cents < 0 for i in invoices) or any((p.amount_cents or 0) < 0 for p in payments)
             or any(a.amount_cents <= 0 for a in adjustments)):
-        raise ValueError('Invoice charges and cash payments cannot be negative.')
+        raise ValueError('Bill charges and cash payments cannot be negative.')
     ids = [i.id for i in invoices]
     if ids:
         db.query(BillAllocation).filter(BillAllocation.invoice_id.in_(ids)).delete(synchronize_session=False)
@@ -424,7 +435,7 @@ def record_invoice(db, bill, amount, due_date=None, amount_type='gross', note=_U
     validate_invoice_account(bill, invoice)
     enable_ledger(db, bill)
     if amount_type not in ('gross', 'net'):
-        raise ValueError('Choose invoice charge or amount owing after credit.')
+        raise ValueError('Choose bill charge or amount owing after credit.')
     cents = money_cents(amount)
     metadata = {'invoice_date': invoice_date, 'period_start': period_start, 'period_end': period_end,
                 'statement_balance_cents': statement_balance_cents}
@@ -432,7 +443,7 @@ def record_invoice(db, bill, amount, due_date=None, amount_type='gross', note=_U
     number_key = number.casefold() if number else None
     if number_key:
         if len(number) > 255 or len(number_key) > 255:
-            raise ValueError('Invoice numbers must be at most 255 characters.')
+            raise ValueError('Bill numbers must be at most 255 characters.')
         metadata.update(invoice_number=number, invoice_number_key=number_key)
     if credit_applied_cents is not _UNSET:
         if amount_type != 'net':
@@ -454,7 +465,7 @@ def record_invoice(db, bill, amount, due_date=None, amount_type='gross', note=_U
     if amount_type == 'net':
         issued = invoice.invoice_date if invoice_date is _UNSET and invoice is not None else invoice_date
         if not isinstance(issued, datetime):
-            raise ValueError('Enter the invoice issue date to calculate the charge from an amount owing after credit, or enter the charge before credit.')
+            raise ValueError('Enter the bill issue date to calculate the charge from an amount owing after credit, or enter the charge before credit.')
         cents += credit_before_invoice(bill, issued, invoice) if credit_applied_cents is _UNSET else credit_applied_cents
         if cents > 9223372036854775807:
             raise ValueError('Amount is too large.')
