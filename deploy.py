@@ -318,12 +318,17 @@ def render_service(deployment):
         f"Environment={systemd_quote(f'SIMPLE_TODO_DATA_DIR={state}')}\n"
         if deployment.external_data else ""
     )
+    mounts = (
+        f"RequiresMountsFor={systemd_quote(state)}\n"
+        if deployment.external_data else ""
+    )
+    env_prefix = "" if (state / ".env").is_file() else "-"
     # ExecStart expands dollars separately from systemd's ordinary quoting.
     python = systemd_quote(str(target / ".venv/bin/python").replace("$", "$$"))
     return f"""[Unit]
 Description=Simple Todo FastAPI Service
 After=network.target
-
+{mounts}
 [Service]
 Type=simple
 User={SERVICE_USER}
@@ -331,7 +336,7 @@ Group={SERVICE_GROUP}
 WorkingDirectory={str(target).replace('%', '%%')}
 Environment={systemd_quote(f'PATH={target}/.venv/bin:/usr/local/bin:/usr/bin:/bin')}
 {data_environment}Environment=PYTHONDONTWRITEBYTECODE=1
-EnvironmentFile=-{str(state / '.env').replace('%', '%%')}
+EnvironmentFile={env_prefix}{str(state / '.env').replace('%', '%%')}
 UMask=0077
 
 ExecStart={python} main.py

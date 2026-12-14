@@ -395,3 +395,19 @@ def test_main_handles_uv_and_no_uv_flags(tmp_path, monkeypatch):
 
     assert deploy.main([str(tmp_path / 'app'), '--no-uv', '--no-restart']) == 0
     assert calls[-1].uv_bin is None
+
+
+def test_render_service_requires_mount_and_existing_env_file(tmp_path):
+    source, target, state = (tmp_path / name for name in ('source', 'app', 'user state 10%'))
+    state.mkdir()
+    deployment = deploy.Deployment(source, target, state, True)
+
+    without_env = deploy.render_service(deployment)
+    assert f'RequiresMountsFor="{str(state).replace("%", "%%")}"\n' in without_env
+    assert f'EnvironmentFile=-{str(state / ".env").replace("%", "%%")}\n' in without_env
+
+    (state / '.env').write_text('SIMPLE_TODO_ROOT_PATH=/simple_todo\n')
+    with_env = deploy.render_service(deployment)
+    assert f'RequiresMountsFor="{str(state).replace("%", "%%")}"\n' in with_env
+    assert f'EnvironmentFile={str(state / ".env").replace("%", "%%")}\n' in with_env
+    assert 'EnvironmentFile=-' not in with_env
